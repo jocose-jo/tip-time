@@ -211,6 +211,12 @@ def add_wager_to_bet(bet_id, user_id, username, outcome, amount):
     bets_collection.update_one(bet_query, {'$push': {'bets': wager}})
 
 
+def update_user_wager(bet_id, user_id, amount):
+    from bson.objectid import ObjectId
+    bet_query = {"_id": ObjectId(bet_id), "bets.user_id": user_id}
+    bets_collection.update_one(bet_query, {'$inc': {'bets.$.amount': amount}})
+
+
 def update_bet_message_id(bet_id, message_id):
     from bson.objectid import ObjectId
     bet_query = {"_id": ObjectId(bet_id)}

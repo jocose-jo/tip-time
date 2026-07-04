@@ -4,7 +4,7 @@ import discord
 import datetime
 
 import db
-from db import fetch_rdw_run_or_create, update_rdw_game, fetch_rdw_run
+from db import fetch_rdw_run_or_create, update_rdw_game, fetch_rdw_run, update_user_wager
 from formatting import format_bet_summary, format_duration, calculate_rdw_reward, format_team_mentions, format_team_summary, format_run_team, format_game_splits
 
 
@@ -270,7 +270,7 @@ class OutcomeButton(discord.ui.Button):
             return
 
         existing_outcome = db.user_has_bet(self.bet_id, interaction.user.id)
-        if existing_outcome:
+        if existing_outcome and existing_outcome != self.outcome:
             await interaction.response.send_message(f"You've already bet on {existing_outcome}!", ephemeral=True)
             return
 
@@ -293,7 +293,7 @@ class WagerModal(discord.ui.Modal):
 
     async def on_submit(self, interaction: discord.Interaction):
         existing_outcome = db.user_has_bet(self.bet_id, self.user_id)
-        if existing_outcome:
+        if existing_outcome and existing_outcome != self.outcome:
             await interaction.response.send_message(f"You've already bet on {existing_outcome}!", ephemeral=True)
             return
 
@@ -311,13 +311,20 @@ class WagerModal(discord.ui.Modal):
             await interaction.response.send_message(f"You only have {self.user_coins} coins!", ephemeral=True)
             return
 
-        db.add_wager_to_bet(self.bet_id, self.user_id, self.username, self.outcome, amount)
+        is_press = existing_outcome == self.outcome
+        if is_press:
+            update_user_wager(self.bet_id, self.user_id, amount)
+            action = "pressed"
+        else:
+            db.add_wager_to_bet(self.bet_id, self.user_id, self.username, self.outcome, amount)
+            action = "bet"
+
         db.update_user_coins(self.user_id, -amount)
 
         bet = db.fetch_bet(self.bet_id)
         summary = format_bet_summary(bet)
         await self.message.edit(content=f"**{bet['description']}**\n\n{summary}", view=BetView(bet, bet["creator_id"]))
-        await interaction.response.send_message(f"You bet {amount} coins on {self.outcome}!", ephemeral=True)
+        await interaction.response.send_message(f"You {action} {amount} coins on {self.outcome}!", ephemeral=True)
 
 
 class CloseButton(discord.ui.Button):
