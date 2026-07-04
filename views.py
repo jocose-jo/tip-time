@@ -8,6 +8,14 @@ from db import fetch_rdw_run_or_create, update_rdw_game, fetch_rdw_run
 from formatting import format_bet_summary, format_duration, calculate_rdw_reward, format_team_mentions, format_team_summary, format_run_team, format_game_splits
 
 
+async def check_run_participant(interaction: discord.Interaction, run: dict, action: str) -> bool:
+	user_ids = [user["id"] for user in run["users"]]
+	if interaction.user.id not in user_ids:
+		await interaction.response.send_message(f"Only runners can {action}!", ephemeral=True)
+		return False
+	return True
+
+
 class TeammateSelect(discord.ui.Select):
     def __init__(self, initiator_id, guild):
         self.initiator_id = initiator_id
@@ -115,9 +123,7 @@ class GameButton(discord.ui.Button):
     async def callback(self, interaction: discord.Interaction):
         assert self.view is not None
         run = self.run_attributes or fetch_rdw_run(self.run_id)
-        user_ids = [user["id"] for user in run["users"]]
-        if interaction.user.id not in user_ids:
-            await interaction.response.send_message("Only runners can start games!", ephemeral=True)
+        if not await check_run_participant(interaction, run, "start games"):
             return
 
         if self.status == "PENDING":
@@ -143,9 +149,7 @@ class StartView(discord.ui.View):
     async def finish_button_callback(self, interaction: discord.Interaction, button):
         # button.custom_id = f'finish-{self.attributes["_id"]}'
         run = self.run or fetch_rdw_run(self.attributes["_id"])
-        user_ids = [user["id"] for user in run["users"]]
-        if interaction.user.id not in user_ids:
-            await interaction.response.send_message("Only runners can finish games!", ephemeral=True)
+        if not await check_run_participant(interaction, run, "finish games"):
             return
 
         end_time = datetime.datetime.now()
@@ -178,9 +182,7 @@ class StartView(discord.ui.View):
     async def cancel_button_callback(self, interaction: discord.Interaction, button):
         # button.custom_id = f'cancel-{self.attributes["_id"]}'
         run = self.run or fetch_rdw_run(self.attributes["_id"])
-        user_ids = [user["id"] for user in run["users"]]
-        if interaction.user.id not in user_ids:
-            await interaction.response.send_message("Only runners can cancel games!", ephemeral=True)
+        if not await check_run_participant(interaction, run, "cancel games"):
             return
 
         button.label = "CANCELED"
@@ -385,13 +387,14 @@ class ResolveModal(discord.ui.Modal):
         for wager in winning_wagers:
             payout = int((wager["amount"] / total_on_winner) * total_pot) if total_on_winner > 0 else 0
             db.update_user_coins(wager["user_id"], payout)
-            payouts.append((wager["username"], wager["amount"], payout))
+            net_gain = payout - wager["amount"]
+            payouts.append((wager["username"], wager["amount"], payout, net_gain))
 
         results = f"**Bet settled: {settled_bet['description']}**\n\nWinner: **{winner}**\n\n"
         if payouts:
             results += "**Payouts:**\n"
-            for username, bet_amount, payout in payouts:
-                results += f"  {username}: bet {bet_amount} → won {payout} coins\n"
+            for username, bet_amount, payout, net_gain in payouts:
+                results += f"  {username}: bet {bet_amount} → won {payout} coins (+{net_gain})\n"
 
         losing_wagers = [w for w in settled_bet["bets"] if w["outcome"] != winner]
         if losing_wagers:
