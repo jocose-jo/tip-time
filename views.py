@@ -391,11 +391,17 @@ class ResolveModal(discord.ui.Modal):
         total_on_winner = sum(w["amount"] for w in winning_wagers)
 
         payouts = []
-        for wager in winning_wagers:
-            payout = int((wager["amount"] / total_on_winner) * total_pot) if total_on_winner > 0 else 0
+        total_paid = 0
+        for i, wager in enumerate(winning_wagers):
+            is_last = i == len(winning_wagers) - 1
+            if is_last:
+                payout = total_pot - total_paid
+            else:
+                payout = int((wager["amount"] / total_on_winner) * total_pot) if total_on_winner > 0 else 0
             db.update_user_coins(wager["user_id"], payout)
             net_gain = payout - wager["amount"]
             payouts.append((wager["username"], wager["amount"], payout, net_gain))
+            total_paid += payout
 
         results = f"**Bet settled: {settled_bet['description']}**\n\nWinner: **{winner}**\n\n"
         if payouts:
