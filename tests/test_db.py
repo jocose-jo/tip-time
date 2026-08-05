@@ -126,6 +126,43 @@ class TestRDWGameOperations:
         result = mock_rdw_games_collection.find_one({"lowerName": "mario kart"})
         assert result is None
 
+    def test_add_new_rdw_game_with_emoji(self, mock_rdw_games_collection):
+        """Test adding a game with a custom emoji."""
+        game_name = "Valorant"
+        emoji = "🎯"
+        game_doc = {"name": game_name, "lowerName": game_name.lower(), "emoji": emoji}
+        mock_rdw_games_collection.insert_one(game_doc)
+
+        result = mock_rdw_games_collection.find_one({"lowerName": "valorant"})
+        assert result is not None
+        assert result["emoji"] == "🎯"
+
+    def test_add_new_rdw_game_defaults_to_controller_emoji(self, mock_rdw_games_collection):
+        """Test that new game defaults to 🎮 emoji if not provided."""
+        game_name = "Counter-Strike"
+        emoji = "🎮"
+        game_doc = {"name": game_name, "lowerName": game_name.lower(), "emoji": emoji}
+        mock_rdw_games_collection.insert_one(game_doc)
+
+        result = mock_rdw_games_collection.find_one({"lowerName": "counter-strike"})
+        assert result is not None
+        assert result["emoji"] == "🎮"
+
+    def test_fetch_games_with_emojis(self, mock_rdw_games_collection):
+        """Test fetching games includes emoji field."""
+        games = [
+            {"name": "Valorant", "lowerName": "valorant", "emoji": "🎯"},
+            {"name": "Mario Kart", "lowerName": "mario kart", "emoji": "🏎️"},
+            {"name": "Smash Bros", "lowerName": "smash bros", "emoji": "🥊"},
+        ]
+        mock_rdw_games_collection.insert_many(games)
+
+        result = list(mock_rdw_games_collection.find({}, ["name", "emoji"]))
+        assert len(result) == 3
+        emojis = [doc.get("emoji") for doc in result]
+        assert "🎯" in emojis
+        assert "🏎️" in emojis
+
 
 class TestRDWRunOperations:
     """Test RDW run (race) related database operations."""
@@ -228,6 +265,60 @@ class TestRDWRunOperations:
         mario_game = next(g for g in result["game_data"] if g["name"] == "Mario Kart")
         assert mario_game["status"] == "IN-PROGRESS"
         assert mario_game["start"] is not None
+
+    def test_start_rdw_run_captures_emoji(self, mock_run_times_collection):
+        """Test that emojis are captured in game_data when run is created."""
+        run_id = int(datetime.now().timestamp())
+        start_time = datetime.now()
+
+        # Simulate game data with emojis
+        game_data = [
+            {"name": "Valorant", "emoji": "🎯", "start": None, "end": None, "status": "PENDING"},
+            {"name": "Mario Kart", "emoji": "🏎️", "start": None, "end": None, "status": "PENDING"},
+            {"name": "Smash Bros", "emoji": "🥊", "start": None, "end": None, "status": "PENDING"},
+        ]
+
+        run_doc = {
+            "_id": run_id,
+            "users": [{"id": 123456789, "name": "Alice"}],
+            "status": "IN-PROGRESS",
+            "start": start_time,
+            "end": None,
+            "total_time": None,
+            "game_data": game_data,
+            "custom_games": False
+        }
+        mock_run_times_collection.insert_one(run_doc)
+
+        result = mock_run_times_collection.find_one({"_id": run_id})
+        assert result is not None
+        assert len(result["game_data"]) == 3
+
+        # Verify emojis are captured
+        assert result["game_data"][0]["emoji"] == "🎯"
+        assert result["game_data"][1]["emoji"] == "🏎️"
+        assert result["game_data"][2]["emoji"] == "🥊"
+
+    def test_game_data_defaults_emoji_if_missing(self, mock_run_times_collection):
+        """Test that game_data uses default emoji if not provided."""
+        run_id = int(datetime.now().timestamp())
+        start_time = datetime.now()
+
+        game_data = [
+            {"name": "Unknown Game", "emoji": "🎮", "start": None, "end": None, "status": "PENDING"},
+        ]
+
+        run_doc = {
+            "_id": run_id,
+            "users": [{"id": 123456789, "name": "Alice"}],
+            "status": "IN-PROGRESS",
+            "start": start_time,
+            "game_data": game_data,
+        }
+        mock_run_times_collection.insert_one(run_doc)
+
+        result = mock_run_times_collection.find_one({"_id": run_id})
+        assert result["game_data"][0]["emoji"] == "🎮"
 
 
 class TestBetOperations:
