@@ -11,14 +11,19 @@ from formatting import format_bet_summary, format_duration, calculate_rdw_reward
 class GameSelect(discord.ui.Select):
     def __init__(self, initiator_id):
         self.initiator_id = initiator_id
-        games = db.fetch_rdw_games()
-        options = [discord.SelectOption(label=game, value=game, emoji="🎮") for game in games[:25]]
+        games_data = db.rdw_game_collection.find({}, ["name", "emoji"])
+
+        options = []
+        for game_doc in games_data:
+            game_name = game_doc.get("name", "")
+            game_emoji = game_doc.get("emoji", "🎮")
+            options.append(discord.SelectOption(label=game_name, value=game_name, emoji=game_emoji))
 
         super().__init__(
             placeholder="Select games (1-10)",
             min_values=1,
             max_values=min(10, len(options)) if options else 1,
-            options=options if options else [discord.SelectOption(label="No games available", value="none", disabled=True)]
+            options=options[:25] if options else [discord.SelectOption(label="No games available", value="none", disabled=True)]
         )
 
     async def callback(self, interaction: discord.Interaction):

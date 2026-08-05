@@ -75,10 +75,28 @@ def add_bot_commands(client):
 
     @client.command(name="addgame")
     async def add_new_game(ctx, *args):
-        game_name = " ".join(args)
+        if not args:
+            await ctx.channel.send("Usage: `$addgame <game_name> [emoji]`")
+            return
+
+        emoji = None
+        args_list = list(args)
+
+        # Check if last argument is a single emoji
+        if len(args_list) > 1 and len(args_list[-1]) <= 2:
+            potential_emoji = args_list[-1]
+            # Simple emoji check: if it's a single character or short multi-byte sequence
+            try:
+                if len(potential_emoji.encode('utf-8')) <= 4 and potential_emoji not in (' ', '\t'):
+                    emoji = potential_emoji
+                    args_list.pop()
+            except:
+                pass
+
+        game_name = " ".join(args_list)
         await ctx.channel.send(f'adding new game: {game_name}')
-        if db.add_new_rdw_game(game_name):
-            response = f'Successfully added new game: {game_name}'
+        if db.add_new_rdw_game(game_name, emoji):
+            response = f'Successfully added new game: {game_name}' + (f' {emoji}' if emoji else '')
         else:
             response = 'This game already exists :('
         await ctx.channel.send(response)
