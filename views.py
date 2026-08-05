@@ -28,7 +28,6 @@ class GameSelect(discord.ui.Select):
             self.view.selected_games = []
 
         await interaction.response.defer()
-        await self.view.on_games_selected(interaction)
 
 
 class GameSelectView(discord.ui.View):
@@ -41,11 +40,21 @@ class GameSelectView(discord.ui.View):
 
     async def on_games_selected(self, interaction: discord.Interaction):
         if not self.selected_games:
-            await interaction.followup.send("Please select at least one game!", ephemeral=True)
+            await interaction.response.send_message("Please select at least one game!", ephemeral=True)
             return
 
         team_view = TeammateSelectView(self.initiator_id, self.guild, self.selected_games)
+        await interaction.response.defer()
         await interaction.followup.send("Now select your teammates:", view=team_view)
+        await interaction.message.delete()
+
+    @discord.ui.button(label="Continue", style=discord.ButtonStyle.green, row=1)
+    async def continue_button(self, interaction: discord.Interaction, button: discord.ui.Button):
+        await self.on_games_selected(interaction)
+
+    @discord.ui.button(label="Cancel", style=discord.ButtonStyle.red, row=1)
+    async def cancel_button(self, interaction: discord.Interaction, button: discord.ui.Button):
+        await interaction.response.send_message("Selection canceled.", ephemeral=True)
         await interaction.message.delete()
 
 
