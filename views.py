@@ -46,6 +46,7 @@ class GameSelectView(discord.ui.View):
 
         team_view = TeammateSelectView(self.initiator_id, self.guild, self.selected_games)
         await interaction.followup.send("Now select your teammates:", view=team_view)
+        await interaction.message.delete()
 
 
 class TeammateSelect(discord.ui.Select):
