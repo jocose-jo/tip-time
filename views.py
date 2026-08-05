@@ -4,8 +4,16 @@ import discord
 import datetime
 
 import db
-from db import fetch_rdw_run_or_create, update_rdw_game, fetch_rdw_run
+from db import fetch_rdw_run_or_create, update_rdw_game, fetch_rdw_run, update_user_wager
 from formatting import format_bet_summary, format_duration, calculate_rdw_reward, format_team_mentions, format_team_summary, format_run_team, format_game_splits
+
+
+async def check_run_participant(interaction: discord.Interaction, run: dict, action: str) -> bool:
+	user_ids = [user["id"] for user in run["users"]]
+	if interaction.user.id not in user_ids:
+		await interaction.response.send_message(f"Only runners can {action}!", ephemeral=True)
+		return False
+	return True
 
 
 class GameSelect(discord.ui.Select):
@@ -178,9 +186,7 @@ class GameButton(discord.ui.Button):
     async def callback(self, interaction: discord.Interaction):
         assert self.view is not None
         run = self.run_attributes or fetch_rdw_run(self.run_id)
-        user_ids = [user["id"] for user in run["users"]]
-        if interaction.user.id not in user_ids:
-            await interaction.response.send_message("Only runners can start games!", ephemeral=True)
+        if not await check_run_participant(interaction, run, "start games"):
             return
 
         if self.status == "PENDING":
@@ -206,9 +212,7 @@ class StartView(discord.ui.View):
     async def finish_button_callback(self, interaction: discord.Interaction, button):
         # button.custom_id = f'finish-{self.attributes["_id"]}'
         run = self.run or fetch_rdw_run(self.attributes["_id"])
-        user_ids = [user["id"] for user in run["users"]]
-        if interaction.user.id not in user_ids:
-            await interaction.response.send_message("Only runners can finish games!", ephemeral=True)
+        if not await check_run_participant(interaction, run, "finish games"):
             return
 
         end_time = datetime.datetime.now()
@@ -241,9 +245,7 @@ class StartView(discord.ui.View):
     async def cancel_button_callback(self, interaction: discord.Interaction, button):
         # button.custom_id = f'cancel-{self.attributes["_id"]}'
         run = self.run or fetch_rdw_run(self.attributes["_id"])
-        user_ids = [user["id"] for user in run["users"]]
-        if interaction.user.id not in user_ids:
-            await interaction.response.send_message("Only runners can cancel games!", ephemeral=True)
+        if not await check_run_participant(interaction, run, "cancel games"):
             return
 
         button.label = "CANCELED"
@@ -331,7 +333,7 @@ class OutcomeButton(discord.ui.Button):
             return
 
         existing_outcome = db.user_has_bet(self.bet_id, interaction.user.id)
-        if existing_outcome:
+        if existing_outcome and existing_outcome != self.outcome:
             await interaction.response.send_message(f"You've already bet on {existing_outcome}!", ephemeral=True)
             return
 
@@ -354,7 +356,7 @@ class WagerModal(discord.ui.Modal):
 
     async def on_submit(self, interaction: discord.Interaction):
         existing_outcome = db.user_has_bet(self.bet_id, self.user_id)
-        if existing_outcome:
+        if existing_outcome and existing_outcome != self.outcome:
             await interaction.response.send_message(f"You've already bet on {existing_outcome}!", ephemeral=True)
             return
 
@@ -372,13 +374,20 @@ class WagerModal(discord.ui.Modal):
             await interaction.response.send_message(f"You only have {self.user_coins} coins!", ephemeral=True)
             return
 
-        db.add_wager_to_bet(self.bet_id, self.user_id, self.username, self.outcome, amount)
+        is_press = existing_outcome == self.outcome
+        if is_press:
+            update_user_wager(self.bet_id, self.user_id, amount)
+            action = "pressed"
+        else:
+            db.add_wager_to_bet(self.bet_id, self.user_id, self.username, self.outcome, amount)
+            action = "bet"
+
         db.update_user_coins(self.user_id, -amount)
 
         bet = db.fetch_bet(self.bet_id)
         summary = format_bet_summary(bet)
         await self.message.edit(content=f"**{bet['description']}**\n\n{summary}", view=BetView(bet, bet["creator_id"]))
-        await interaction.response.send_message(f"You bet {amount} coins on {self.outcome}!", ephemeral=True)
+        await interaction.response.send_message(f"You {action} {amount} coins on {self.outcome}!", ephemeral=True)
 
 
 class CloseButton(discord.ui.Button):
@@ -445,16 +454,23 @@ class ResolveModal(discord.ui.Modal):
         total_on_winner = sum(w["amount"] for w in winning_wagers)
 
         payouts = []
-        for wager in winning_wagers:
-            payout = int((wager["amount"] / total_on_winner) * total_pot) if total_on_winner > 0 else 0
+        total_paid = 0
+        for i, wager in enumerate(winning_wagers):
+            is_last = i == len(winning_wagers) - 1
+            if is_last:
+                payout = total_pot - total_paid
+            else:
+                payout = int((wager["amount"] / total_on_winner) * total_pot) if total_on_winner > 0 else 0
             db.update_user_coins(wager["user_id"], payout)
-            payouts.append((wager["username"], wager["amount"], payout))
+            net_gain = payout - wager["amount"]
+            payouts.append((wager["username"], wager["amount"], payout, net_gain))
+            total_paid += payout
 
         results = f"**Bet settled: {settled_bet['description']}**\n\nWinner: **{winner}**\n\n"
         if payouts:
             results += "**Payouts:**\n"
-            for username, bet_amount, payout in payouts:
-                results += f"  {username}: bet {bet_amount} → won {payout} coins\n"
+            for username, bet_amount, payout, net_gain in payouts:
+                results += f"  {username}: bet {bet_amount} → won {payout} coins (+{net_gain})\n"
 
         losing_wagers = [w for w in settled_bet["bets"] if w["outcome"] != winner]
         if losing_wagers:
