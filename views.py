@@ -16,6 +16,61 @@ async def check_run_participant(interaction: discord.Interaction, run: dict, act
 	return True
 
 
+class GameSelect(discord.ui.Select):
+    def __init__(self, initiator_id):
+        self.initiator_id = initiator_id
+        games_data = db.rdw_game_collection.find({}, ["name", "emoji"])
+
+        options = []
+        for game_doc in games_data:
+            game_name = game_doc.get("name", "")
+            game_emoji = game_doc.get("emoji", "🎮")
+            options.append(discord.SelectOption(label=game_name, value=game_name, emoji=game_emoji))
+
+        super().__init__(
+            placeholder="Select games (1-10)",
+            min_values=1,
+            max_values=min(10, len(options)) if options else 1,
+            options=options[:25] if options else [discord.SelectOption(label="No games available", value="none", disabled=True)]
+        )
+
+    async def callback(self, interaction: discord.Interaction):
+        if self.values and self.values[0] != "none":
+            self.view.selected_games = self.values
+        else:
+            self.view.selected_games = []
+
+        await interaction.response.defer()
+
+
+class GameSelectView(discord.ui.View):
+    def __init__(self, initiator_id, guild):
+        super().__init__(timeout=None)
+        self.selected_games = []
+        self.initiator_id = initiator_id
+        self.guild = guild
+        self.add_item(GameSelect(initiator_id))
+
+    async def on_games_selected(self, interaction: discord.Interaction):
+        if not self.selected_games:
+            await interaction.response.send_message("Please select at least one game!", ephemeral=True)
+            return
+
+        team_view = TeammateSelectView(self.initiator_id, self.guild, self.selected_games)
+        await interaction.response.defer()
+        await interaction.followup.send("Now select your teammates:", view=team_view)
+        await interaction.message.delete()
+
+    @discord.ui.button(label="Continue", style=discord.ButtonStyle.green, row=1)
+    async def continue_button(self, interaction: discord.Interaction, button: discord.ui.Button):
+        await self.on_games_selected(interaction)
+
+    @discord.ui.button(label="Cancel", style=discord.ButtonStyle.red, row=1)
+    async def cancel_button(self, interaction: discord.Interaction, button: discord.ui.Button):
+        await interaction.response.send_message("Selection canceled.", ephemeral=True)
+        await interaction.message.delete()
+
+
 class TeammateSelect(discord.ui.Select):
     def __init__(self, initiator_id, guild):
         self.initiator_id = initiator_id
@@ -52,12 +107,13 @@ class TeammateSelect(discord.ui.Select):
         await self.view.update_team_display(interaction.message, interaction.user.name, self.view.selected_users)
 
 
-class SelectView(discord.ui.View):
-    def __init__(self, initiator_id, guild):
+class TeammateSelectView(discord.ui.View):
+    def __init__(self, initiator_id, guild, selected_games=None):
         super().__init__(timeout=None)
         self.selected_users = []
         self.initiator_id = initiator_id
         self.guild = guild
+        self.selected_games = selected_games or []
         self.add_item(TeammateSelect(initiator_id, guild))
 
     async def update_team_display(self, message, initiator_name, selected_users):
@@ -79,7 +135,7 @@ class SelectView(discord.ui.View):
         team_info = format_run_team(reduced_users)
 
         await interaction.channel.send(f"{team_mention} start(s) AROUND THE WORLD!")
-        game_view = GameView(users=reduced_users)
+        game_view = GameView(users=reduced_users, custom_games=self.selected_games)
         splits_content = format_game_splits(game_view.run_attributes)
         message_content = f"{team_info}{splits_content}" if splits_content else f"{team_info}\n\n**Select a Game:**"
         await interaction.channel.send(message_content, view=game_view)
@@ -91,13 +147,18 @@ class SelectView(discord.ui.View):
         await interaction.message.delete()
 
 
+class SelectView(TeammateSelectView):
+    """Legacy alias for backwards compatibility"""
+    pass
+
+
 class GameView(discord.ui.View):
-    def __init__(self, run_id=None, users=[], run_attributes=None):
+    def __init__(self, run_id=None, users=[], run_attributes=None, custom_games=None):
         super().__init__(timeout=None)
         if run_attributes:
             self.run_attributes = run_attributes
         else:
-            self.run_attributes = fetch_rdw_run_or_create(run_id, users, datetime.datetime.now())
+            self.run_attributes = fetch_rdw_run_or_create(run_id, users, datetime.datetime.now(), custom_games=custom_games)
 
         # populate view with buttons fetched from db
         for i, game in enumerate(self.run_attributes["game_data"]):
@@ -109,7 +170,9 @@ class GameView(discord.ui.View):
 
 class GameButton(discord.ui.Button):
     def __init__(self, button_id, run_id, game, row=0, run_attributes=None):
-        super().__init__(label=game["name"], custom_id=f"{game['name']}-{button_id}", style=discord.ButtonStyle.primary, row=row)
+        emoji = game.get("emoji", "🎮")
+        label = f"{emoji} {game['name']}"
+        super().__init__(label=label, custom_id=f"{game['name']}-{button_id}", style=discord.ButtonStyle.primary, row=row)
         # initialize values to keep track of button state
         self.id = button_id
         self.run_id = run_id

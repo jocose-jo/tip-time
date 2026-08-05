@@ -61,10 +61,10 @@ def update_user_strikes(user, plus_minus, quantity):
     return response.acknowledged, new_value
 
 
-def add_new_rdw_game(game_name):
+def add_new_rdw_game(game_name, emoji=None):
     game_query = {"lowerName": game_name.lower()}
     if rdw_game_collection.count_documents(game_query) == 0:
-        post = {"name": game_name, "lowerName": game_name.lower()}
+        post = {"name": game_name, "lowerName": game_name.lower(), "emoji": emoji or "🎮"}
         rdw_game_collection.insert_one(post)
         return True
     return False
@@ -83,8 +83,22 @@ def fetch_rdw_games():
     return results
 
 
-def start_rdw_run(users, start_time):
-    rdw_games = fetch_rdw_games()
+def start_rdw_run(users, start_time, custom_games=None):
+    game_names = custom_games or fetch_rdw_games()
+
+    # Fetch emojis for each game
+    game_data = []
+    for game_name in game_names:
+        game_doc = rdw_game_collection.find_one({"lowerName": game_name.lower()})
+        emoji = game_doc.get("emoji", "🎮") if game_doc else "🎮"
+        game_data.append({
+            "name": game_name,
+            "emoji": emoji,
+            "start": None,
+            "end": None,
+            "status": "PENDING"
+        })
+
     new_rdw_run = {
         "_id": int(datetime.now().timestamp()),
         "users": users,
@@ -92,7 +106,8 @@ def start_rdw_run(users, start_time):
         "start": start_time,
         "end": None,
         "total_time": None,
-        "game_data": [{"name": game, "start": None, "end": None, "status": "PENDING"} for game in rdw_games]
+        "game_data": game_data,
+        "custom_games": bool(custom_games)
     }
     response = runtime_collection.insert_one(new_rdw_run)
     return new_rdw_run
@@ -107,10 +122,10 @@ def fetch_fastest_rdw_runs(amount=10):
     return runtime_collection.find({"status": "COMPLETE"}).sort("total_time", pymongo.ASCENDING).limit(amount)
 
 
-def fetch_rdw_run_or_create(run_id, users, start_time):
+def fetch_rdw_run_or_create(run_id, users, start_time, custom_games=None):
     rdw_run = fetch_rdw_run(run_id)
     if not rdw_run:
-        rdw_run = start_rdw_run(users, start_time)
+        rdw_run = start_rdw_run(users, start_time, custom_games=custom_games)
     return rdw_run
 
 

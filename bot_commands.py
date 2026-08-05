@@ -1,6 +1,6 @@
 from discord.ext import commands
 from formatting import format_users, format_date_time, convert_to_table
-from views import SelectView, CreateBetButton
+from views import GameSelectView, CreateBetButton
 from horse_race import get_random_unique_horses, trim_name
 import discord
 import db
@@ -75,10 +75,28 @@ def add_bot_commands(client):
 
     @client.command(name="addgame")
     async def add_new_game(ctx, *args):
-        game_name = " ".join(args)
+        if not args:
+            await ctx.channel.send("Usage: `$addgame <game_name> [emoji]`")
+            return
+
+        emoji = None
+        args_list = list(args)
+
+        # Check if last argument is a single emoji
+        if len(args_list) > 1 and len(args_list[-1]) <= 2:
+            potential_emoji = args_list[-1]
+            # Simple emoji check: if it's a single character or short multi-byte sequence
+            try:
+                if len(potential_emoji.encode('utf-8')) <= 4 and potential_emoji not in (' ', '\t'):
+                    emoji = potential_emoji
+                    args_list.pop()
+            except:
+                pass
+
+        game_name = " ".join(args_list)
         await ctx.channel.send(f'adding new game: {game_name}')
-        if db.add_new_rdw_game(game_name):
-            response = f'Successfully added new game: {game_name}'
+        if db.add_new_rdw_game(game_name, emoji):
+            response = f'Successfully added new game: {game_name}' + (f' {emoji}' if emoji else '')
         else:
             response = 'This game already exists :('
         await ctx.channel.send(response)
@@ -104,8 +122,7 @@ def add_bot_commands(client):
 
     @client.command(name="start", description="Ask the bot to start around the world")
     async def start_around_the_world(ctx):
-        default_message = "**Start AROUND THE WORLD**\n\n👤 Solo Run\nTeam: " + ctx.author.name
-        await ctx.channel.send(default_message, view=SelectView(ctx.author.id, ctx.guild))
+        await ctx.channel.send("**Start AROUND THE WORLD**\n\nSelect your games:", view=GameSelectView(ctx.author.id, ctx.guild))
 
     @client.command(name="leaderboard", description="Fastest around the world runs, and those who completed it.")
     async def fetch_fastest_rdw_run(ctx):
