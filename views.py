@@ -162,7 +162,9 @@ class GameView(discord.ui.View):
 
 class GameButton(discord.ui.Button):
     def __init__(self, button_id, run_id, game, row=0, run_attributes=None):
-        super().__init__(label=game["name"], custom_id=f"{game['name']}-{button_id}", style=discord.ButtonStyle.primary, row=row)
+        emoji = game.get("emoji", "🎮")
+        label = f"{emoji} {game['name']}"
+        super().__init__(label=label, custom_id=f"{game['name']}-{button_id}", style=discord.ButtonStyle.primary, row=row)
         # initialize values to keep track of button state
         self.id = button_id
         self.run_id = run_id
