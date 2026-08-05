@@ -83,8 +83,8 @@ def fetch_rdw_games():
     return results
 
 
-def start_rdw_run(users, start_time):
-    rdw_games = fetch_rdw_games()
+def start_rdw_run(users, start_time, custom_games=None):
+    rdw_games = custom_games or fetch_rdw_games()
     new_rdw_run = {
         "_id": int(datetime.now().timestamp()),
         "users": users,
@@ -92,7 +92,8 @@ def start_rdw_run(users, start_time):
         "start": start_time,
         "end": None,
         "total_time": None,
-        "game_data": [{"name": game, "start": None, "end": None, "status": "PENDING"} for game in rdw_games]
+        "game_data": [{"name": game, "start": None, "end": None, "status": "PENDING"} for game in rdw_games],
+        "custom_games": bool(custom_games)
     }
     response = runtime_collection.insert_one(new_rdw_run)
     return new_rdw_run
@@ -107,10 +108,10 @@ def fetch_fastest_rdw_runs(amount=10):
     return runtime_collection.find({"status": "COMPLETE"}).sort("total_time", pymongo.ASCENDING).limit(amount)
 
 
-def fetch_rdw_run_or_create(run_id, users, start_time):
+def fetch_rdw_run_or_create(run_id, users, start_time, custom_games=None):
     rdw_run = fetch_rdw_run(run_id)
     if not rdw_run:
-        rdw_run = start_rdw_run(users, start_time)
+        rdw_run = start_rdw_run(users, start_time, custom_games=custom_games)
     return rdw_run
 
 

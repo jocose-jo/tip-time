@@ -1,6 +1,6 @@
 from discord.ext import commands
 from formatting import format_users, format_date_time, convert_to_table
-from views import SelectView, CreateBetButton
+from views import GameSelectView, CreateBetButton
 from horse_race import get_random_unique_horses, trim_name
 import discord
 import db
@@ -104,8 +104,7 @@ def add_bot_commands(client):
 
     @client.command(name="start", description="Ask the bot to start around the world")
     async def start_around_the_world(ctx):
-        default_message = "**Start AROUND THE WORLD**\n\n👤 Solo Run\nTeam: " + ctx.author.name
-        await ctx.channel.send(default_message, view=SelectView(ctx.author.id, ctx.guild))
+        await ctx.channel.send("**Start AROUND THE WORLD**\n\nSelect your games:", view=GameSelectView(ctx.author.id, ctx.guild))
 
     @client.command(name="leaderboard", description="Fastest around the world runs, and those who completed it.")
     async def fetch_fastest_rdw_run(ctx):
